@@ -40,7 +40,7 @@ jobs:
             }
             require('node:fs').writeFileSync('uv.lock', Buffer.from(data.content, 'base64'));
       - name: Submit Python dependencies
-        uses: advanced-security/component-detection-dependency-submission-action@v0.2.0
+        uses: advanced-security/component-detection-dependency-submission-action@v0.2.1
         with:
           fail-on-empty: 'true'
           detectorsFilter: UvLock
