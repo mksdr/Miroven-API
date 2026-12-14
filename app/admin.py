@@ -7,7 +7,7 @@ from uuid import UUID
 from fastapi import APIRouter, Query, Request
 from fastapi import Path as PathParam
 from fastapi.responses import FileResponse, HTMLResponse
-from pydantic import EmailStr, Field, model_validator
+from pydantic import AwareDatetime, EmailStr, Field, model_validator
 from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.orm import Session
 
@@ -150,6 +150,9 @@ class AdminUserSummary(Contract):
     plan: PlanType
     configured_plan: PlanType
     subscription_status: SubscriptionStatus
+    configured_subscription_status: Annotated[
+        SubscriptionStatus, Field(description="Stored status before applying period expiry.")
+    ]
     storage_quota_override_bytes: int | None
     max_entries_override: int | None
     current_period_start: datetime | None
@@ -177,6 +180,10 @@ class SubscriptionUpdate(Contract):
         "manual"
     )
     note: Annotated[str | None, Field(max_length=500)] = None
+    expected_subscription_updated_at: Annotated[
+        AwareDatetime | None,
+        Field(description="Require this subscription timestamp, or null if no row exists."),
+    ] = None
 
     @model_validator(mode="after")
     def validate_period(self):
@@ -269,6 +276,7 @@ def _build_user_summary(
         plan=limits.plan,
         configured_plan=limits.configured_plan,
         subscription_status=limits.status,
+        configured_subscription_status=sub.status if sub is not None else "active",
         storage_quota_override_bytes=limits.storage_quota_override_bytes,
         max_entries_override=limits.max_entries_override,
         current_period_start=limits.current_period_start,
@@ -720,6 +728,16 @@ def update_user_subscription(
         raise ApiError(409, "account_deleting", "Cannot modify a deleting account.")
     now = datetime.now(UTC)
     sub = db.get(UserSubscription, user_id)
+    previous_updated_at = sub.updated_at if sub is not None else None
+    if (
+        "expected_subscription_updated_at" in body.model_fields_set
+        and body.expected_subscription_updated_at != previous_updated_at
+    ):
+        raise ApiError(
+            409,
+            "subscription_version_conflict",
+            "The subscription changed since it was loaded.",
+        )
     if sub is None:
         sub = UserSubscription(user_id=user_id)
         db.add(sub)
@@ -732,7 +750,11 @@ def update_user_subscription(
     sub.cancel_at_period_end = body.cancel_at_period_end
     sub.provider = body.provider
     sub.note = body.note
-    sub.updated_at = now
+    sub.updated_at = (
+        max(now, previous_updated_at + timedelta(microseconds=1))
+        if previous_updated_at is not None
+        else now
+    )
     db.flush()
     summary = _build_user_summary(db, request.app.state.settings, target, now)
     db.commit()

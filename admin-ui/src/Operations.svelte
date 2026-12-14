@@ -17,6 +17,8 @@
   let error = $state('');
   let queued = $state<string[]>([]);
   let heading = $state<HTMLHeadingElement>();
+  let failuresHeading = $state<HTMLHeadingElement>();
+  let confirmation = $state<HTMLDivElement>();
   let trigger: HTMLButtonElement | undefined;
   let visible = $derived(operations.failed_deletions.filter(({ deletion_id }) => !queued.includes(deletion_id)));
 
@@ -43,9 +45,13 @@
     error = '';
     try {
       await api.retryDeletion(id);
+      const focused = document.activeElement;
+      const restoreFocus = focused === document.body || confirmation?.contains(focused);
       queued = [...queued, id];
       target = undefined;
       notice = '삭제 작업을 다시 대기열에 넣었습니다.';
+      await tick();
+      if (restoreFocus) failuresHeading?.focus();
       if (await refresh()) queued = [];
     } catch (failure) {
       error = errorMessage(failure, '삭제 작업을 재시도하지 못했습니다.');
@@ -78,7 +84,7 @@
 
 <section class="mt-5 rounded-xl border border-slate-200 bg-white" aria-labelledby="failures-title">
   <div class="flex flex-wrap items-center gap-3 border-b border-slate-200 p-5">
-    <h2 id="failures-title" class="font-semibold">실패한 계정 삭제</h2>
+    <h2 id="failures-title" bind:this={failuresHeading} tabindex="-1" class="font-semibold">실패한 계정 삭제</h2>
     <Badge color={operations.deletions_failed ? 'red' : 'gray'}>실패 {count(operations.deletions_failed)}건</Badge>
   </div>
   {#if notice}<p class="mx-5 mt-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900" role="status">{notice}</p>{/if}
@@ -99,7 +105,7 @@
               <TableBodyCell>{count(item.attempts)}회</TableBodyCell>
               <TableBodyCell class="whitespace-nowrap">{date(item.available_at)}</TableBodyCell>
               <TableBodyCell class="whitespace-nowrap">{date(item.expires_at)}</TableBodyCell>
-              <TableBodyCell><Button size="xs" color="alternative" disabled={busy || refreshing} onclick={(event: MouseEvent) => select(item, event.currentTarget as HTMLButtonElement)}>재시도 검토</Button></TableBodyCell>
+              <TableBodyCell><Button size="xs" color="alternative" aria-label={`작업 ${item.deletion_id} 재시도 검토`} disabled={busy || refreshing} onclick={(event: MouseEvent) => select(item, event.currentTarget as HTMLButtonElement)}>재시도 검토</Button></TableBodyCell>
             </TableBodyRow>
           {/each}
         </TableBody>
@@ -110,7 +116,7 @@
   {/if}
 
   {#if target}
-    <div class="space-y-3 border-t border-slate-200 p-5">
+    <div bind:this={confirmation} class="space-y-3 border-t border-slate-200 p-5">
       <h3 bind:this={heading} tabindex="-1" class="font-semibold">삭제 재시도 확인</h3>
       <p class="text-sm break-all text-slate-700">작업 {target.deletion_id}를 대기열에 다시 넣습니다.</p>
       {#if error}<div role="alert"><Alert color="red">{error}</Alert></div>{/if}

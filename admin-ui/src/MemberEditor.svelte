@@ -1,10 +1,15 @@
 <script lang="ts">
   import { Alert, Badge, Button, Checkbox, Input, Label, Select, Textarea } from 'flowbite-svelte';
   import { tick } from 'svelte';
-  import { errorMessage, type Member, type Subscription } from './api';
+  import { ApiFailure, errorMessage, type Member, type Subscription } from './api';
   import { bytes, count, date } from './format';
 
-  let { member, save }: { member: Member; save: (subscription: Subscription) => Promise<Member> } = $props();
+  let { member, save, reload, editing = $bindable(false) }: {
+    member: Member;
+    save: (subscription: Subscription) => Promise<Member>;
+    reload: () => void;
+    editing?: boolean;
+  } = $props();
 
   const statuses = [
     { value: 'active', name: '활성' }, { value: 'trialing', name: '체험' },
@@ -25,6 +30,7 @@
     cancel: boolean;
     provider: string;
     note: string;
+    expectedUpdatedAt: Member['subscription_updated_at'];
   };
 
   let draft = $state<Draft>();
@@ -32,9 +38,11 @@
   let error = $state('');
   let saved = $state(false);
   let saving = $state(false);
+  let conflict = $state(false);
   let heading = $state<HTMLHeadingElement>();
   let editButton = $state<HTMLButtonElement>();
   let reviewHeading = $state<HTMLHeadingElement>();
+  let reloadButton = $state<HTMLButtonElement>();
 
   function localInput(iso: string | null) {
     if (!iso) return '';
@@ -58,7 +66,7 @@
 
   let changes = $derived(review ? [
     { label: '설정 플랜', before: planName(member.configured_plan), after: planName(review.plan) },
-    { label: '구독 상태', before: statusName(member.subscription_status), after: statusName(review.status) },
+    { label: '설정 구독 상태', before: statusName(member.configured_subscription_status), after: statusName(review.status) },
     { label: '기간 시작', before: date(member.current_period_start), after: date(review.current_period_start ?? null), changed: member.current_period_start !== review.current_period_start },
     { label: '기간 종료', before: date(member.current_period_end), after: date(review.current_period_end ?? null), changed: member.current_period_end !== review.current_period_end },
     { label: '저장소 개별 한도', before: reviewQuota(member.storage_quota_override_bytes), after: reviewQuota(review.storage_quota_override_bytes), changed: member.storage_quota_override_bytes !== review.storage_quota_override_bytes },
@@ -73,7 +81,7 @@
     const unit = currentQuota && currentQuota % (1024 ** 2) !== 0 ? 1 : 1024 ** 2;
     draft = {
       plan: member.configured_plan,
-      status: member.subscription_status,
+      status: member.configured_subscription_status,
       start: localInput(member.current_period_start),
       end: localInput(member.current_period_end),
       quota: currentQuota == null ? undefined : currentQuota / unit,
@@ -82,7 +90,9 @@
       cancel: member.cancel_at_period_end,
       provider: member.provider,
       note: member.note ?? '',
+      expectedUpdatedAt: member.subscription_updated_at,
     };
+    editing = true;
     error = '';
     saved = false;
     await tick();
@@ -92,6 +102,7 @@
   async function cancel() {
     draft = undefined;
     review = undefined;
+    editing = false;
     error = '';
     await tick();
     editButton?.focus();
@@ -131,6 +142,7 @@
       cancel_at_period_end: draft.cancel,
       provider: draft.provider.trim(),
       note: draft.note.trim() || null,
+      expected_subscription_updated_at: draft.expectedUpdatedAt,
     };
     await tick();
     reviewHeading?.focus();
@@ -144,18 +156,25 @@
   }
 
   async function apply() {
-    if (!review || !changes.length || saving) return;
+    if (!review || !changes.length || saving || conflict) return;
     saving = true;
     error = '';
     try {
       await save(review);
       draft = undefined;
       review = undefined;
+      editing = false;
       saved = true;
       await tick();
       editButton?.focus();
     } catch (failure) {
-      error = errorMessage(failure, '구독과 쿼터를 저장하지 못했습니다.');
+      conflict = failure instanceof ApiFailure && failure.code === 'subscription_version_conflict';
+      if (conflict) {
+        await tick();
+        reloadButton?.focus();
+      } else {
+        error = errorMessage(failure, '구독과 쿼터를 저장하지 못했습니다.');
+      }
     } finally {
       saving = false;
     }
@@ -197,6 +216,10 @@
 
   {#if saved}<p class="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900" role="status">구독 및 쿼터 설정을 저장했습니다.</p>{/if}
   {#if error}<div role="alert"><Alert color="red">{error}</Alert></div>{/if}
+  {#if conflict}
+    <div role="alert"><Alert color="red">이 구독이 다른 요청에서 변경되었습니다. 최신 값을 불러온 뒤 다시 편집하세요.</Alert></div>
+    <button type="button" bind:this={reloadButton} onclick={reload} class="rounded-lg border border-slate-300 px-5 py-2.5 text-sm font-medium hover:bg-slate-50">초안을 버리고 최신 값 열기</button>
+  {/if}
 
   {#if review}
     <section class="space-y-4" aria-labelledby="review-heading">
@@ -213,7 +236,7 @@
       {/if}
       <div class="flex justify-end gap-2">
         <Button color="alternative" onclick={backToEdit} disabled={saving}>편집으로 돌아가기</Button>
-        <Button onclick={apply} disabled={saving || !changes.length}>{saving ? '저장 중' : '저장'}</Button>
+        <Button onclick={apply} disabled={saving || conflict || !changes.length}>{saving ? '저장 중' : '저장'}</Button>
       </div>
     </section>
   {:else if draft}
@@ -221,7 +244,7 @@
       <h3 bind:this={heading} tabindex="-1" class="font-semibold">구독 및 쿼터 편집</h3>
       <div class="grid grid-cols-2 gap-3">
         <div><Label for="edit-plan" class="mb-1.5">설정 플랜</Label><Select id="edit-plan" items={plans} bind:value={draft.plan} /></div>
-        <div><Label for="edit-status" class="mb-1.5">구독 상태</Label><Select id="edit-status" items={statuses} bind:value={draft.status} /></div>
+        <div><Label for="edit-status" class="mb-1.5">설정 구독 상태</Label><Select id="edit-status" items={statuses} bind:value={draft.status} /></div>
       </div>
       <div><Label for="edit-start" class="mb-1.5">기간 시작</Label><Input id="edit-start" type="datetime-local" bind:value={draft.start} /></div>
       <div><Label for="edit-end" class="mb-1.5">기간 종료</Label><Input id="edit-end" type="datetime-local" bind:value={draft.end} /></div>
@@ -252,7 +275,7 @@
     </form>
   {:else if member.deleting_at}
     <p class="text-sm text-slate-600">삭제 중인 계정은 변경할 수 없습니다.</p>
-  {:else}
+  {:else if !conflict}
     <button type="button" bind:this={editButton} onclick={edit} class="rounded-lg bg-primary-700 px-5 py-2.5 text-sm font-medium text-white hover:bg-primary-800">구독·쿼터 수정</button>
   {/if}
 </div>

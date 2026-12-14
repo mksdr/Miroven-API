@@ -38,18 +38,27 @@ def admin_api(pg, postgres_settings, tmp_path):
 def test_admin_endpoints_enforce_authentication_allowlist_and_csrf(admin_api, sign_in):
     page = admin_api.get("/admin")
     assert page.status_code == 200
-    assert "script-src 'self'" in page.headers["Content-Security-Policy"]
+    directives = [part.split() for part in page.headers["Content-Security-Policy"].split(";")]
+    assert [parts[1:] for parts in directives if parts and parts[0] == "script-src"] == [["'self'"]]
     assert page.headers["Cache-Control"] == "no-store"
     assets = findall(r'(?:src|href)="(/admin/assets/[^" ]+)"', page.text)
-    assert {asset.rsplit(".", 1)[-1] for asset in assets} == {"js", "css"}
+    media_types = {"js": "text/javascript", "css": "text/css"}
+    assert {asset.rsplit(".", 1)[-1] for asset in assets} == media_types.keys()
     for asset in assets:
         response = admin_api.get(asset)
         assert response.status_code == 200
-        assert response.headers["Content-Type"].startswith(("text/javascript", "text/css"))
+        assert (
+            response.headers["Content-Type"].partition(";")[0]
+            == media_types[asset.rsplit(".", 1)[-1]]
+        )
+        assert response.headers["Cache-Control"] == "private, max-age=31536000, immutable"
     notices = admin_api.get("/admin/assets/licenses.txt")
     assert notices.status_code == 200
+    assert notices.headers["Cache-Control"] == "no-cache"
     assert "flowbite-svelte" in notices.text
-    assert admin_api.get("/admin/assets/missing.js").status_code == 404
+    missing = admin_api.get("/admin/assets/missing.js")
+    assert missing.status_code == 404
+    assert missing.headers["Cache-Control"] == "no-store"
     assert admin_api.get("/api/v1/admin/stats").status_code == 401
 
     member, _ = sign_in(admin_api, "member@example.com")
@@ -64,7 +73,9 @@ def test_admin_endpoints_enforce_authentication_allowlist_and_csrf(admin_api, si
     )
 
     sign_in(admin_api, "admin@example.com")
-    assert admin_api.get("/api/v1/admin/stats").status_code == 200
+    stats = admin_api.get("/api/v1/admin/stats")
+    assert stats.status_code == 200
+    assert stats.headers["Cache-Control"] == "no-store"
     csrf = admin_api.headers.pop("X-CSRF-Token")
     assert (
         admin_api.put(
@@ -259,3 +270,76 @@ def test_admin_stats_user_filters_and_failed_deletion_retry(admin_api, pg, sign_
     assert retry.status_code == 200
     assert retry.json()["status"] == "pending"
     assert admin_api.post(f"/api/v1/admin/deletions/{deletion_id}/retry").status_code == 409
+
+
+def test_admin_subscription_edit_preserves_configured_status_and_rejects_stale_version(
+    admin_api, sign_in
+):
+    member, _ = sign_in(admin_api, "member@example.com")
+    sign_in(admin_api, "admin@example.com")
+    detail_url = f"/api/v1/admin/users/{member['user_id']}"
+    subscription_url = f"{detail_url}/subscription"
+    no_subscription = admin_api.get(detail_url).json()
+    assert no_subscription["subscription_updated_at"] is None
+
+    period_end = (datetime.now(UTC) - timedelta(days=1)).isoformat()
+    payload = {
+        "plan": "pro",
+        "status": "trialing",
+        "current_period_end": period_end,
+        "storage_quota_override_bytes": 200,
+    }
+    created = admin_api.put(
+        subscription_url,
+        json={**payload, "expected_subscription_updated_at": None},
+    )
+    assert created.status_code == 200
+    stale = admin_api.get(detail_url).json()
+    assert stale["subscription_status"] == "expired"
+    assert stale["configured_subscription_status"] == "trialing"
+
+    with TestClient(admin_api.app, base_url="http://localhost:8000") as other_admin:
+        other_admin.headers["Origin"] = admin_api.app.state.settings.public_origin
+        sign_in(other_admin, "second-admin@example.com")
+        updated = other_admin.put(
+            subscription_url,
+            json={
+                **payload,
+                "status": stale["configured_subscription_status"],
+                "storage_quota_override_bytes": 300,
+                "expected_subscription_updated_at": stale["subscription_updated_at"],
+            },
+        )
+    assert updated.status_code == 200
+    current_version = updated.json()["subscription_updated_at"]
+    assert current_version != stale["subscription_updated_at"]
+
+    for previous in (no_subscription, stale):
+        rejected = admin_api.put(
+            subscription_url,
+            json={
+                **payload,
+                "note": "Stale edit",
+                "expected_subscription_updated_at": previous["subscription_updated_at"],
+            },
+        )
+        assert rejected.status_code == 409
+        assert rejected.json()["code"] == "subscription_version_conflict"
+
+    refreshed = admin_api.get(detail_url).json()
+    assert refreshed["note"] is None
+    assert refreshed["storage_quota_override_bytes"] == 300
+    saved = admin_api.put(
+        subscription_url,
+        json={
+            **payload,
+            "status": refreshed["configured_subscription_status"],
+            "storage_quota_override_bytes": refreshed["storage_quota_override_bytes"],
+            "expected_subscription_updated_at": current_version,
+            "note": "Reviewed after expiry",
+        },
+    )
+    assert saved.status_code == 200
+    assert saved.json()["configured_subscription_status"] == "trialing"
+    assert saved.json()["subscription_status"] == "expired"
+    assert saved.json()["storage_quota_override_bytes"] == 300

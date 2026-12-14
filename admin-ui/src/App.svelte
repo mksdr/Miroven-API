@@ -96,6 +96,7 @@
   async function restoreSession() {
     view = 'checking';
     authError = '';
+    statsError = '';
     try {
       await enterConsole(await api.session());
     } catch (error) {

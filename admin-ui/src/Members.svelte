@@ -18,6 +18,7 @@
   let member = $state<Member>();
   let loading = $state(false);
   let loadingMember = $state(false);
+  let editing = $state(false);
   let saving = $state(false);
   let listError = $state('');
   let detailError = $state('');
@@ -69,6 +70,16 @@
   }
 
   async function openMember(id: string, trigger?: HTMLButtonElement) {
+    if (id === selectedId && (member || loadingMember)) {
+      if (trigger) selectedButton = trigger;
+      panelHeading?.focus();
+      return;
+    }
+    if (editing && !window.confirm('저장하지 않은 변경사항을 버리고 다른 회원을 열까요?')) return;
+    await loadMember(id, trigger);
+  }
+
+  async function loadMember(id: string, trigger?: HTMLButtonElement) {
     detailRequest?.abort();
     const request = new AbortController();
     detailRequest = request;
@@ -76,6 +87,7 @@
     if (trigger) selectedButton = trigger;
     detailError = '';
     member = undefined;
+    editing = false;
     loadingMember = true;
     await tick();
     if (!request.signal.aborted) panelHeading?.focus();
@@ -89,26 +101,24 @@
     }
   }
 
-  async function closeMember(restoreFocus = true) {
+  async function closeMember() {
+    if (editing && !window.confirm('저장하지 않은 변경사항을 버리고 회원 상세를 닫을까요?')) return;
     detailRequest?.abort();
     member = undefined;
+    editing = false;
     selectedId = '';
     loadingMember = false;
-    if (restoreFocus) {
-      await tick();
-      (selectedButton?.isConnected ? selectedButton : searchInput)?.focus();
-    }
+    await tick();
+    (selectedButton?.isConnected ? selectedButton : searchInput)?.focus();
   }
 
   function submitSearch(event: SubmitEvent) {
     event.preventDefault();
     committedSearch = search.trim();
-    void closeMember(false);
     void loadMembers(0);
   }
 
   async function changeResults(nextOffset: number) {
-    void closeMember(false);
     await tick();
     void loadMembers(nextOffset);
   }
@@ -197,7 +207,7 @@
         <div class="p-5" role="alert"><Alert color="red">{detailError} <Button size="xs" color="alternative" onclick={() => openMember(selectedId)}>다시 시도</Button></Alert></div>
       {:else if member}
         {#key member.user_id}
-          <MemberEditor {member} {save} />
+          <MemberEditor {member} {save} reload={() => loadMember(selectedId)} bind:editing />
         {/key}
       {/if}
     </section>

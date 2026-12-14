@@ -37,7 +37,13 @@ class RequestPolicy:
                 )
                 headers = MutableHeaders(scope=message)
                 headers["X-Request-ID"] = request_id
-                headers["Cache-Control"] = "no-store"
+                # Only successful, explicitly cacheable admin files bypass the default.
+                if (
+                    getattr(route, "name", None) != "admin_asset"
+                    or message["status"] not in {200, 206, 304}
+                    or "Cache-Control" not in headers
+                ):
+                    headers["Cache-Control"] = "no-store"
                 headers["X-Content-Type-Options"] = "nosniff"
             await send(message)
 
