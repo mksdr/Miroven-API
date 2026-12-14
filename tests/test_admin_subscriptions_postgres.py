@@ -1,4 +1,5 @@
 from datetime import UTC, datetime, timedelta
+from re import findall
 from uuid import UUID, uuid4
 
 import pytest
@@ -35,8 +36,20 @@ def admin_api(pg, postgres_settings, tmp_path):
 
 
 def test_admin_endpoints_enforce_authentication_allowlist_and_csrf(admin_api, sign_in):
-    assert admin_api.get("/admin").status_code == 200
-    assert "Content-Security-Policy" in admin_api.get("/admin").headers
+    page = admin_api.get("/admin")
+    assert page.status_code == 200
+    assert "script-src 'self'" in page.headers["Content-Security-Policy"]
+    assert page.headers["Cache-Control"] == "no-store"
+    assets = findall(r'(?:src|href)="(/admin/assets/[^" ]+)"', page.text)
+    assert {asset.rsplit(".", 1)[-1] for asset in assets} == {"js", "css"}
+    for asset in assets:
+        response = admin_api.get(asset)
+        assert response.status_code == 200
+        assert response.headers["Content-Type"].startswith(("text/javascript", "text/css"))
+    notices = admin_api.get("/admin/assets/licenses.txt")
+    assert notices.status_code == 200
+    assert "flowbite-svelte" in notices.text
+    assert admin_api.get("/admin/assets/missing.js").status_code == 404
     assert admin_api.get("/api/v1/admin/stats").status_code == 401
 
     member, _ = sign_in(admin_api, "member@example.com")

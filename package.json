@@ -9,10 +9,20 @@
   },
   "scripts": {
     "generate": "openapi-typescript contracts/openapi.json -o contracts/api.d.ts",
-    "typecheck": "tsc --noEmit --strict --lib ES2022,DOM contracts/contract-check.ts"
+    "typecheck": "tsc --noEmit --strict --lib ES2022,DOM contracts/contract-check.ts",
+    "admin:dev": "vite build --watch --config admin-ui/vite.config.mts",
+    "admin:build": "vite build --config admin-ui/vite.config.mts",
+    "admin:check": "svelte-check --workspace admin-ui --tsconfig ./tsconfig.json"
   },
   "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "7.3.3",
+    "@tailwindcss/vite": "4.3.5",
+    "flowbite-svelte": "1.33.1",
     "openapi-typescript": "7.13.0",
-    "typescript": "5.9.3"
+    "svelte": "^5.46.4",
+    "svelte-check": "4.8.0",
+    "tailwindcss": "4.3.5",
+    "typescript": "5.9.3",
+    "vite": "^8.0.0"
   }
 }

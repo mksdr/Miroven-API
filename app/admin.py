@@ -1,11 +1,12 @@
 from datetime import UTC, datetime, time, timedelta
 from pathlib import Path
+from re import fullmatch
 from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Query, Request
 from fastapi import Path as PathParam
-from fastapi.responses import HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import EmailStr, Field, model_validator
 from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.orm import Session
@@ -33,11 +34,11 @@ from app.schemas import Contract
 from app.subscriptions import PlanType, SubscriptionStatus, evaluate_subscription
 
 router = APIRouter(responses=ERRORS)
-ADMIN_UI_PATH = Path(__file__).with_name("admin_ui.html")
+ADMIN_UI_DIR = Path(__file__).with_name("admin_dist")
 ADMIN_CSP = (
     "default-src 'none'; "
-    "script-src 'unsafe-inline'; "
-    "style-src 'unsafe-inline'; "
+    "script-src 'self'; "
+    "style-src 'self'; "
     "connect-src 'self'; "
     "img-src 'self' data:; "
     "base-uri 'none'; "
@@ -284,14 +285,38 @@ def admin_page(request: Request):
     settings: Settings = request.app.state.settings
     if not settings.admin_email_set:
         raise ApiError(404, "admin_disabled", "The administrator page is not enabled.")
-    html = ADMIN_UI_PATH.read_text(encoding="utf-8")
+    try:
+        html = (ADMIN_UI_DIR / "index.html").read_text(encoding="utf-8")
+    except FileNotFoundError as exc:
+        raise ApiError(503, "admin_ui_unavailable", "The administrator UI is unavailable.") from exc
     return HTMLResponse(
         content=html,
         headers={
             "Content-Security-Policy": ADMIN_CSP,
             "X-Frame-Options": "DENY",
             "Referrer-Policy": "no-referrer",
+            "Cache-Control": "no-store",
         },
+    )
+
+
+@router.get("/admin/assets/{asset_name}", include_in_schema=False)
+def admin_asset(asset_name: str, request: Request):
+    settings: Settings = request.app.state.settings
+    if not settings.admin_email_set:
+        raise ApiError(404, "admin_disabled", "The administrator page is not enabled.")
+    is_notice = asset_name == "licenses.txt"
+    if not is_notice and not fullmatch(r"[a-zA-Z0-9_-]+\.(?:js|css)", asset_name):
+        raise ApiError(404, "admin_asset_not_found", "The administrator asset was not found.")
+    asset = ADMIN_UI_DIR / "assets" / asset_name
+    if not asset.is_file():
+        raise ApiError(404, "admin_asset_not_found", "The administrator asset was not found.")
+    if is_notice:
+        return FileResponse(asset, media_type="text/plain", headers={"Cache-Control": "no-cache"})
+    return FileResponse(
+        asset,
+        media_type="text/css" if asset.suffix == ".css" else "text/javascript",
+        headers={"Cache-Control": "private, max-age=31536000, immutable"},
     )
 
 

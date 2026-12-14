@@ -1,4 +1,12 @@
 FROM ghcr.io/astral-sh/uv:0.13.9 AS uv
+FROM node:26.13.1-bookworm-slim AS admin-ui
+WORKDIR /build
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY admin-ui ./admin-ui
+COPY contracts/api.d.ts ./contracts/api.d.ts
+RUN npm run admin:build
+
 FROM python:3.12.14-slim-trixie
 
 COPY --from=uv /uv /bin/uv
@@ -7,6 +15,7 @@ ENV UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never PYTHONUNBUFFERED=1
 COPY pyproject.toml uv.lock ./
 RUN uv sync --locked --no-dev --no-install-project
 COPY app ./app
+COPY --from=admin-ui /build/app/admin_dist ./app/admin_dist
 COPY migrations ./migrations
 COPY scripts ./scripts
 COPY alembic.ini ./

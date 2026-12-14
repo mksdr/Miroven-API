@@ -13,6 +13,7 @@ __pycache__/
 !.env.api.example
 backups/
 node_modules/
+/app/admin_dist/
 data/
 *.log
 .DS_Store

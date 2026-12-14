@@ -36,9 +36,10 @@ jobs:
       - run: python .github/scripts/release_policy.py
       - run: uv run ruff check app scripts tests migrations deploy/truenas/manage.py
       - run: uv run ruff format --check app scripts tests migrations deploy/truenas/manage.py
+      - run: npm ci
+      - run: npm run admin:check && npm run admin:build
       - run: uv run pytest -q
       - run: uv run python scripts/export_openapi.py --check
-      - run: npm ci
       - run: npm run generate && npm run typecheck
       - run: git diff --exit-code -- contracts
       - run: cp .env.example .env && docker compose config --quiet

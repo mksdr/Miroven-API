@@ -8,7 +8,7 @@
 
 :8080 {
     @missing_ip not header CF-Connecting-IP *
-    @public path /api/* /admin
+    @public path /api/* /admin /admin/assets/*
 
     route {
         respond @missing_ip 403

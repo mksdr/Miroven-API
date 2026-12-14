@@ -10,6 +10,7 @@ __pycache__
 **/*.pyc
 tests
 node_modules
+app/admin_dist
 .env
 .env.*
 data

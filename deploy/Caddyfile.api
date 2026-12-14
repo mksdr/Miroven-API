@@ -4,7 +4,7 @@
     }
 }
 {$MIROVEN_DOMAIN} {
-    @api path /api/* /admin
+    @api path /api/* /admin /admin/assets/*
     handle @api {
         reverse_proxy api:8000
     }
