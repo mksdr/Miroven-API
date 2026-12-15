@@ -83,6 +83,18 @@
             "title": "Configured Plan",
             "type": "string"
           },
+          "configured_subscription_status": {
+            "description": "Stored status before applying period expiry.",
+            "enum": [
+              "active",
+              "trialing",
+              "past_due",
+              "canceled",
+              "expired"
+            ],
+            "title": "Configured Subscription Status",
+            "type": "string"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -238,6 +250,7 @@
           "plan",
           "configured_plan",
           "subscription_status",
+          "configured_subscription_status",
           "storage_quota_override_bytes",
           "max_entries_override",
           "current_period_start",
@@ -988,6 +1001,19 @@
               }
             ],
             "title": "Current Period Start"
+          },
+          "expected_subscription_updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Require this subscription timestamp, or null if no row exists.",
+            "title": "Expected Subscription Updated At"
           },
           "max_entries_override": {
             "anyOf": [

@@ -434,6 +434,12 @@ export interface components {
              */
             configured_plan: "free" | "pro";
             /**
+             * Configured Subscription Status
+             * @description Stored status before applying period expiry.
+             * @enum {string}
+             */
+            configured_subscription_status: "active" | "trialing" | "past_due" | "canceled" | "expired";
+            /**
              * Created At
              * Format: date-time
              */
@@ -797,6 +803,11 @@ export interface components {
             current_period_end?: string | null;
             /** Current Period Start */
             current_period_start?: string | null;
+            /**
+             * Expected Subscription Updated At
+             * @description Require this subscription timestamp, or null if no row exists.
+             */
+            expected_subscription_updated_at?: string | null;
             /** Max Entries Override */
             max_entries_override?: number | null;
             /** Note */

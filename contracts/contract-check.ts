@@ -11,6 +11,7 @@ type SnapshotPage = paths["/api/v1/sync/snapshot"]["get"]["responses"][200]["con
 type Deletion = paths["/api/v1/account"]["delete"]["responses"][202]["content"]["application/json"];
 type AccountUsage = paths["/api/v1/account/usage"]["get"]["responses"][200]["content"]["application/json"];
 type AdminStats = paths["/api/v1/admin/stats"]["get"]["responses"][200]["content"]["application/json"];
+type AdminMember = paths["/api/v1/admin/users/{user_id}"]["get"]["responses"][200]["content"]["application/json"];
 type UpdateSubscription = paths["/api/v1/admin/users/{user_id}/subscription"]["put"]["requestBody"]["content"]["application/json"];
 
 export const signIn: VerifyBody = { email: "person@example.com", code: "123456" };
@@ -53,3 +54,10 @@ export const grantPro: UpdateSubscription = {
   cancel_at_period_end: false,
   provider: "manual",
 };
+export function updateFromMember(member: AdminMember): UpdateSubscription {
+  return {
+    ...grantPro,
+    status: member.configured_subscription_status,
+    expected_subscription_updated_at: member.subscription_updated_at,
+  };
+}
