@@ -1,6 +1,6 @@
 from datetime import UTC, datetime, time, timedelta
+from os import scandir
 from pathlib import Path
-from re import fullmatch
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -35,6 +35,7 @@ from app.subscriptions import PlanType, SubscriptionStatus, evaluate_subscriptio
 
 router = APIRouter(responses=ERRORS)
 ADMIN_UI_DIR = Path(__file__).with_name("admin_dist")
+ADMIN_BUNDLE_MEDIA_TYPES = {".js": "text/javascript", ".css": "text/css"}
 ADMIN_CSP = (
     "default-src 'none'; "
     "script-src 'self'; "
@@ -313,19 +314,27 @@ def admin_asset(asset_name: str, request: Request):
     settings: Settings = request.app.state.settings
     if not settings.admin_email_set:
         raise ApiError(404, "admin_disabled", "The administrator page is not enabled.")
-    is_notice = asset_name == "licenses.txt"
-    if not is_notice and not fullmatch(r"[a-zA-Z0-9_-]+\.(?:js|css)", asset_name):
-        raise ApiError(404, "admin_asset_not_found", "The administrator asset was not found.")
-    asset = ADMIN_UI_DIR / "assets" / asset_name
-    if not asset.is_file():
-        raise ApiError(404, "admin_asset_not_found", "The administrator asset was not found.")
-    if is_notice:
-        return FileResponse(asset, media_type="text/plain", headers={"Cache-Control": "no-cache"})
-    return FileResponse(
-        asset,
-        media_type="text/css" if asset.suffix == ".css" else "text/javascript",
-        headers={"Cache-Control": "private, max-age=31536000, immutable"},
-    )
+    # Resolve names against the current build so Vite's watch mode can replace bundles.
+    try:
+        with scandir(ADMIN_UI_DIR / "assets") as entries:
+            for entry in entries:
+                if entry.name != asset_name or not entry.is_file(follow_symlinks=False):
+                    continue
+                if entry.name == "licenses.txt":
+                    return FileResponse(
+                        entry.path, media_type="text/plain", headers={"Cache-Control": "no-cache"}
+                    )
+                media_type = ADMIN_BUNDLE_MEDIA_TYPES.get(Path(entry.name).suffix)
+                if media_type:
+                    return FileResponse(
+                        entry.path,
+                        media_type=media_type,
+                        headers={"Cache-Control": "private, max-age=31536000, immutable"},
+                    )
+                break
+    except (FileNotFoundError, NotADirectoryError):
+        pass
+    raise ApiError(404, "admin_asset_not_found", "The administrator asset was not found.")
 
 
 @router.get("/api/v1/admin/stats", response_model=AdminStatsResponse, tags=["admin"])

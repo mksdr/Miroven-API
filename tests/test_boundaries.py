@@ -1,9 +1,11 @@
 import base64
+import os
 
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
+from app import admin
 from app.config import Settings
 from app.main import create_app
 from app.schemas import VaultWrite
@@ -89,6 +91,9 @@ def test_openapi_only_advertises_implemented_routes(client):
 
 def test_admin_page_disabled_by_default_and_protected_by_csp_when_enabled(client):
     assert client.get("/admin").status_code == 404
+    disabled_asset = client.get("/admin/assets/licenses.txt")
+    assert disabled_asset.status_code == 404
+    assert disabled_asset.json()["code"] == "admin_disabled"
     enabled_app = create_app(
         Settings(_env_file=None, environment="test", admin_emails="admin@example.com")
     )
@@ -98,6 +103,58 @@ def test_admin_page_disabled_by_default_and_protected_by_csp_when_enabled(client
         assert "Miroven 관리자 콘솔" in response.text
         assert "default-src 'none'" in response.headers["content-security-policy"]
         assert response.headers["x-frame-options"] == "DENY"
+
+
+@pytest.fixture
+def admin_build(tmp_path, monkeypatch):
+    build = tmp_path / "admin_dist"
+    monkeypatch.setattr(admin, "ADMIN_UI_DIR", build)
+    app = create_app(Settings(_env_file=None, environment="test", admin_emails="admin@example.com"))
+    with TestClient(app, base_url="http://localhost:8000") as client:
+        yield client, build
+
+
+def test_admin_assets_use_current_build(admin_build):
+    client, build = admin_build
+    page = client.get("/admin")
+    assert page.status_code == 503
+    assert page.json()["code"] == "admin_ui_unavailable"
+
+    asset_url = "/admin/assets/index-new.js"
+    assert client.get(asset_url).status_code == 404
+
+    assets = build / "assets"
+    assets.mkdir(parents=True)
+    (assets / "index-new.js").write_text("export {};", encoding="utf-8")
+    (assets / "manifest.json").write_text("{}", encoding="utf-8")
+    (assets / "folder.js").mkdir()
+
+    response = client.get(asset_url)
+    assert response.status_code == 200
+    assert response.text == "export {};"
+    assert response.headers["content-type"].partition(";")[0] == "text/javascript"
+    assert response.headers["cache-control"] == "private, max-age=31536000, immutable"
+
+    (assets / "index-new.js").unlink()
+    for url in (asset_url, "/admin/assets/manifest.json", "/admin/assets/folder.js"):
+        missing = client.get(url)
+        assert missing.status_code == 404
+        assert missing.json()["code"] == "admin_asset_not_found"
+        assert missing.headers["cache-control"] == "no-store"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows may require a symlink creation privilege")
+def test_admin_assets_skip_symlinks(admin_build):
+    client, build = admin_build
+    assets = build / "assets"
+    assets.mkdir(parents=True)
+    target = build / "fixture.js"
+    target.write_text("export {};", encoding="utf-8")
+    (assets / "fixture.js").symlink_to(target)
+
+    response = client.get("/admin/assets/fixture.js")
+    assert response.status_code == 404
+    assert response.json()["code"] == "admin_asset_not_found"
 
 
 def test_subscription_evaluation_and_admin_email_validation():
