@@ -2,6 +2,18 @@
 
 Future releases are generated from Conventional Commits.
 
+## [0.2.0](https://github.com/mksdr/Miroven-API/compare/v0.1.1...v0.2.0) (2026-12-16)
+
+
+### Features
+
+* **admin:** rebuild the admin console as a Svelte SPA ([353c657](https://github.com/mksdr/Miroven-API/commit/353c6571c444410744c5de5d925c799ec5e54c7a))
+
+
+### Bug Fixes
+
+* **security:** add Trivy scans and patch Debian runtime packages ([#61](https://github.com/mksdr/Miroven-API/issues/61)) ([9f11b78](https://github.com/mksdr/Miroven-API/commit/9f11b78456c59b0559bd2aeb90840a057f940419))
+
 ## [0.1.1](https://github.com/mksdr/Miroven-API/compare/v0.1.0...v0.1.1) (2026-11-14)
 
 
