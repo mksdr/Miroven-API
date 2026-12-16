@@ -58,9 +58,13 @@ Release Please updates `pyproject.toml`, only the local project's version in `uv
 
 The pinned Release Please TOML updater wraps parsed values internally; its uv.lock selector deliberately uses `@.name.value`. Revalidate that selector with the actual updater when upgrading Release Please: exactly the local project version may change, and dependency versions must remain untouched.
 
-Release Please creates a **draft** Release with a forced stable tag. The App-created tag triggers existing API **verify** and **compose-smoke** jobs. Only their success permits multi-architecture GHCR publishing. The publishing job preserves generated notes, uploads `deployment.json` containing the tested commit and immutable image digest, then publishes the existing draft as its final step. TrueNAS continues reading only published stable releases. An upload failure leaves a draft; rerun the failed API tag job. A successful rerun validates the already published descriptor and skips image publication. An incomplete or mismatched published release fails rather than overwriting it. Manual stable tag pushes remain supported only when tag and all metadata agree.
+Release Please creates a **draft** Release with a forced stable tag. The App-created tag runs **verify**, including the Trivy filesystem check, and **compose-smoke**. After they pass, CI builds AMD64 and ARM64 once and pushes the image index to the existing GHCR package under `candidate-<run-id>-<attempt>`. A public package makes these candidates downloadable before approval. Treat only the stable Release and its descriptor as deployment inputs.
 
-`api_release.py` uses the publishing job's scoped `GITHUB_TOKEN` for GHCR/releases; it does not need the App key. Actual GHCR/Compose/TrueNAS activation must be tested separately.
+A separate Trivy job uses read-only GHCR access to scan the two runtime manifest digests. Each platform gets a CycloneDX SBOM. A failing scan or missing platform blocks promotion. The publisher verifies the SBOM artifact and its checksums, promotes the scanned index to the version and commit tags, and checks that both resolve to the same digest. It preserves generated notes and attaches `deployment.json`, `sbom-linux-amd64.cdx.json`, `sbom-linux-arm64.cdx.json`, and `sbom-sha256.txt` before making the draft public. The SBOM root component records `miroven:image` and `miroven:platform`. Verify the files with `sha256sum -c sbom-sha256.txt` and compare their image digests with the platform manifests of the index in `deployment.json`.
+
+TrueNAS continues reading the same descriptor from published stable releases. An upload failure leaves a draft. Rerun the failed jobs while their artifacts are available, or rerun the full workflow if the artifacts have expired. A successful rerun validates the existing descriptor and leaves public assets in place. Published releases from before Trivy can have only the descriptor. Manual stable tag pushes remain supported when the tag and metadata agree.
+
+The candidate builder has GHCR write access and the publisher has GHCR and release write access using job-scoped `GITHUB_TOKEN`s. Trivy jobs receive no release write token, GitHub App key, or production environment secrets. Verify the two platform digests, a gated failure, a draft upload retry, and the final descriptor in a non-production GitHub repository before relying on the flow. Actual GHCR, Compose, and TrueNAS activation need their own checks.
 
 If an older tag finishes after a newer release, it is published with `--latest=false` so delayed jobs cannot move the latest-release pointer backwards.
 
@@ -119,8 +123,12 @@ python .github/scripts/release_policy.py --tag vX.Y.Z
 
 고정한 Release Please의 TOML updater는 내부에서 파싱 값을 감싸므로 uv.lock 선택자는 의도적으로 `@.name.value`를 사용합니다. Release Please 업그레이드 시 실제 updater로 프로젝트 자체 버전만 바뀌고 의존성 버전이 보존되는지 다시 검증합니다.
 
-Release Please는 **초안 Release와 안정 태그**를 만듭니다. App이 만든 태그가 API의 기존 **verify**·**compose-smoke**를 실행하고 두 검사 성공 후에만 다중 아키텍처 GHCR 이미지를 발행합니다. 생성된 릴리스 노트를 보존하고 검증 커밋·불변 이미지 digest가 담긴 `deployment.json`을 업로드한 뒤 마지막 단계에서 기존 초안을 공개합니다. TrueNAS는 계속 공개된 안정 Release만 읽습니다. 업로드 실패 시 초안으로 남으며 실패한 API 태그 작업을 재실행합니다. 이미 공개된 정상 릴리스는 descriptor를 확인하고 이미지 발행을 건너뜁니다. 불완전하거나 일치하지 않는 공개 릴리스는 덮어쓰지 않고 실패합니다. 수동 안정 태그도 모든 버전과 일치할 때 지원합니다.
+Release Please는 **초안 Release와 안정 태그**를 만듭니다. App이 만든 태그로 Trivy 파일시스템 검사가 포함된 **verify**와 **compose-smoke**가 실행됩니다. 검사가 통과하면 AMD64·ARM64 이미지를 한 번 빌드하고 기존 GHCR 패키지에 `candidate-<run-id>-<attempt>` 태그로 인덱스를 올립니다. 패키지가 공개 상태라면 검사 통과 전 후보도 내려받을 수 있습니다. 배포에는 공개된 안정 Release와 descriptor를 사용합니다.
 
-발행 도구 `api_release.py`는 발행 작업의 `GITHUB_TOKEN`을 사용하며 App 키를 요구하지 않습니다. 실제 GHCR·Compose·TrueNAS 동작은 별도로 검증합니다.
+별도 Trivy 작업이 GHCR 읽기 권한으로 두 실행 이미지의 digest를 검사하고 플랫폼마다 CycloneDX SBOM을 생성합니다. 검사 실패나 플랫폼 누락 시 정식 태그를 붙이지 않습니다. 게시 작업은 SBOM 아티팩트와 체크섬을 검증하고, 검사한 인덱스에 버전·커밋 태그를 붙인 뒤 두 태그가 동일한 digest를 가리키는지 확인합니다. 릴리스 노트를 보존하고 `deployment.json`, `sbom-linux-amd64.cdx.json`, `sbom-linux-arm64.cdx.json`, `sbom-sha256.txt`를 첨부한 다음 초안을 공개합니다. `sha256sum -c sbom-sha256.txt`로 파일을 확인하고, SBOM 루트 구성요소의 `miroven:image`·`miroven:platform` 값을 `deployment.json`이 가리키는 인덱스의 플랫폼별 manifest와 대조할 수 있습니다.
+
+TrueNAS는 계속 공개 안정 릴리스의 기존 descriptor를 읽습니다. 업로드에 실패하면 릴리스는 초안으로 남습니다. 아티팩트가 남아 있으면 실패한 작업을, 보존 기간이 지났으면 전체 워크플로를 재실행합니다. 이미 공개된 릴리스의 재실행은 descriptor를 검증하고 기존 파일을 보존합니다. Trivy 도입 전 릴리스에는 descriptor만 있을 수 있습니다. 수동 안정 태그도 태그와 메타데이터가 일치할 때 지원합니다.
+
+후보 빌드에는 GHCR 쓰기 권한을, 게시 작업에는 GHCR과 릴리스 쓰기 권한을 작업별 `GITHUB_TOKEN`으로 부여합니다. Trivy 작업은 릴리스 쓰기 토큰, GitHub App 키, 운영 환경 시크릿을 받지 않습니다. 비운영 GitHub 저장소에서 두 플랫폼 digest, 차단 시 동작, 초안 업로드 재시도 및 최종 descriptor를 확인합니다. 실제 GHCR·Compose·TrueNAS 활성화는 별도로 검증합니다.
 
 오래된 태그의 작업이 새 릴리스보다 늦게 끝나면 `--latest=false`로 공개해 최신 릴리스 포인터가 과거 버전으로 돌아가지 않게 합니다.

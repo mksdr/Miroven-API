@@ -1,0 +1,72 @@
+name: Daily Trivy scans
+
+on:
+  schedule:
+    - cron: '17 20 * * *' # 05:17 Asia/Seoul
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      report: ${{ steps.report.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-trivy
+        id: trivy
+      - name: Resolve the latest published stable deployment
+        id: deployment
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          image=$(python3 .github/scripts/api_release.py latest-image)
+          if [[ -z "$image" ]]; then
+            echo 'No published stable deployment descriptor yet. Filesystem scan still runs.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+          printf 'image=%s\n' "$image" >> "$GITHUB_OUTPUT"
+      - name: Scan the default branch filesystem
+        if: ${{ !cancelled() && steps.trivy.outcome == 'success' }}
+        run: python3 .github/scripts/trivy_ci.py filesystem . "$RUNNER_TEMP/trivy-reports"
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        id: registry
+        if: ${{ !cancelled() && steps.trivy.outcome == 'success' && steps.deployment.outputs.image != '' }}
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Rescan both published image digests
+        if: ${{ !cancelled() && steps.registry.outcome == 'success' }}
+        env:
+          IMAGE: ${{ steps.deployment.outputs.image }}
+        run: python3 .github/scripts/trivy_ci.py index "$IMAGE" "$RUNNER_TEMP/trivy-reports"
+      - name: Retain daily scan reports
+        id: report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: trivy-report-daily
+          path: ${{ runner.temp }}/trivy-reports/
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 14
+  sarif:
+    needs: scan
+    if: ${{ !cancelled() && needs.scan.outputs.report != '' }}
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    uses: ./.github/workflows/trivy-sarif.yml
+    with:
+      report-id: ${{ needs.scan.outputs.report }}
