@@ -184,6 +184,22 @@ def scan(
                 ]
             )
             sbom.write_text(json.dumps(document) + "\n", encoding="utf-8", newline="\n")
+
+        # The full redacted reports and the release SBOM use the unfiltered scan.
+        for result in report["Results"]:
+            if "Vulnerabilities" in result:
+                result["Vulnerabilities"] = [
+                    finding for finding in result["Vulnerabilities"] if blocks(finding)
+                ]
+        upload_input = work / "code-scanning.json"
+        upload_input.write_text(json.dumps(report) + "\n", encoding="utf-8", newline="\n")
+        upload_sarif = work / f"trivy-{name}.sarif"
+        run_trivy(
+            work, "convert", "--format", "sarif", "--output", str(upload_sarif), str(upload_input)
+        )
+        upload_directory = reports / "code-scanning"
+        upload_directory.mkdir(exist_ok=True)
+        (upload_directory / upload_sarif.name).write_bytes(upload_sarif.read_bytes())
     summary = f"Trivy {scope}: {blocking} blocking vulnerabilities, {excepted} active exceptions."
     print(summary)
     if summary_path := os.environ.get("GITHUB_STEP_SUMMARY"):

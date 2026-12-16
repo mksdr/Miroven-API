@@ -1,8 +1,8 @@
-name: Daily Trivy scans
+name: Weekly Trivy scans
 
 on:
   schedule:
-    - cron: '17 20 * * *' # 05:17 Asia/Seoul
+    - cron: '20 1 * * 2' # Tuesday, 10:20 Asia/Seoul
   workflow_dispatch:
 
 permissions:
@@ -50,7 +50,7 @@ jobs:
         env:
           IMAGE: ${{ steps.deployment.outputs.image }}
         run: python3 .github/scripts/trivy_ci.py index "$IMAGE" "$RUNNER_TEMP/trivy-reports"
-      - name: Retain daily scan reports
+      - name: Retain scheduled or manual scan reports
         id: report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
