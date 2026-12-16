@@ -26,6 +26,62 @@ def vulnerability(identifier, severity, fixed=""):
 
 
 class TrivyTests(unittest.TestCase):
+    def test_scan_keeps_full_reports_and_filters_only_uploaded_sarif(self):
+        vulnerabilities = [
+            vulnerability("critical-unfixed", "CRITICAL"),
+            vulnerability("high-fixed", "HIGH", "1.1"),
+            vulnerability("high-unfixed", "HIGH"),
+            vulnerability("medium-fixed", "MEDIUM", "1.2"),
+        ]
+        for included, expected in (
+            (vulnerabilities, vulnerabilities[:2]),
+            (vulnerabilities[2:], []),
+        ):
+            report = {
+                "SchemaVersion": 2,
+                "Results": [
+                    {"Target": "uv.lock", "Packages": [{}], "Vulnerabilities": included},
+                    {"Target": "package-lock.json", "Packages": [{}]},
+                ],
+            }
+            if expected:
+                report["Results"].append(
+                    {
+                        "Target": "Dockerfile",
+                        "Secrets": [{"RuleID": "secret", "Match": "synthetic-value"}],
+                        "Misconfigurations": [{"Title": "Example check"}],
+                    }
+                )
+
+            def fake_trivy(_work, *args, scan_report=report):
+                output = Path(args[args.index("--output") + 1])
+                if args[0] == "fs":
+                    output.write_text(json.dumps(scan_report), encoding="utf-8")
+                else:
+                    # Capture the input to Trivy's SARIF converter.
+                    output.write_bytes(Path(args[-1]).read_bytes())
+
+            with (
+                self.subTest(vulnerabilities=len(included)),
+                tempfile.TemporaryDirectory() as directory,
+                patch.object(trivy_ci, "run_trivy", side_effect=fake_trivy),
+            ):
+                reports = Path(directory)
+                exceptions = {("filesystem", "critical-unfixed", "example-dependency", "1.0")}
+                self.assertEqual(
+                    trivy_ci.scan("filesystem", ".", reports, exceptions), not expected
+                )
+                full_json = json.loads((reports / "trivy-filesystem.json").read_bytes())
+                full_sarif = json.loads((reports / "trivy-filesystem.sarif").read_bytes())
+                uploaded = json.loads(
+                    (reports / "code-scanning" / "trivy-filesystem.sarif").read_bytes()
+                )
+                self.assertEqual(full_json, full_sarif)
+                self.assertEqual(full_json["Results"][0]["Vulnerabilities"], included)
+                self.assertEqual(uploaded["Results"][1:], full_json["Results"][1:])
+                self.assertEqual(uploaded["Results"][0]["Vulnerabilities"], expected)
+                self.assertNotIn("synthetic-value", json.dumps(uploaded))
+
     def test_blocking_and_reporting_include_unfixed_and_excepted_findings(self):
         vulnerabilities = [
             vulnerability("critical-unfixed", "CRITICAL"),
