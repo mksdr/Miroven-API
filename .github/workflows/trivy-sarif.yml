@@ -1,0 +1,68 @@
+name: Upload Trivy SARIF
+
+on:
+  workflow_call:
+    inputs:
+      report-id:
+        type: string
+        required: true
+
+permissions:
+  actions: read
+  contents: read
+  security-events: write
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      # Fork and bot upload exceptions apply only to the SARIF upload steps.
+      ALLOW_UPLOAD_FAILURE: >-
+        ${{ github.event_name == 'pull_request' &&
+            (github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ inputs.report-id }}
+          path: ${{ runner.temp }}/trivy-reports
+          digest-mismatch: error
+      - name: Locate the SARIF files from this run
+        id: reports
+        run: |
+          for report in filesystem ci-image linux-amd64 linux-arm64; do
+            if [[ -f "$RUNNER_TEMP/trivy-reports/trivy-$report.sarif" ]]; then
+              printf '%s=true\n' "$report" >> "$GITHUB_OUTPUT"
+            fi
+          done
+      - name: Upload filesystem SARIF
+        if: ${{ !cancelled() && steps.reports.outputs.filesystem == 'true' }}
+        continue-on-error: ${{ env.ALLOW_UPLOAD_FAILURE == 'true' }}
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: ${{ runner.temp }}/trivy-reports/trivy-filesystem.sarif
+          category: trivy-filesystem
+      - name: Upload CI image SARIF
+        if: ${{ !cancelled() && steps.reports.outputs.ci-image == 'true' }}
+        continue-on-error: ${{ env.ALLOW_UPLOAD_FAILURE == 'true' }}
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: ${{ runner.temp }}/trivy-reports/trivy-ci-image.sarif
+          category: trivy-ci-image
+      - name: Upload release AMD64 SARIF
+        if: ${{ !cancelled() && steps.reports.outputs.linux-amd64 == 'true' }}
+        continue-on-error: ${{ env.ALLOW_UPLOAD_FAILURE == 'true' }}
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: ${{ runner.temp }}/trivy-reports/trivy-linux-amd64.sarif
+          category: trivy-release-linux-amd64
+      - name: Upload release ARM64 SARIF
+        if: ${{ !cancelled() && steps.reports.outputs.linux-arm64 == 'true' }}
+        continue-on-error: ${{ env.ALLOW_UPLOAD_FAILURE == 'true' }}
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: ${{ runner.temp }}/trivy-reports/trivy-linux-arm64.sarif
+          category: trivy-release-linux-arm64

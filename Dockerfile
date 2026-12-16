@@ -9,6 +9,10 @@ RUN npm run admin:build
 
 FROM python:3.12.14-slim-trixie
 
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --with-new-pkgs --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY --from=uv /uv /bin/uv
 WORKDIR /app
 ENV UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never PYTHONUNBUFFERED=1
