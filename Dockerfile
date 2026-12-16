@@ -7,17 +7,24 @@ COPY admin-ui ./admin-ui
 COPY contracts/api.d.ts ./contracts/api.d.ts
 RUN npm run admin:build
 
-FROM python:3.12.14-slim-trixie
+FROM python:3.12.14-slim-trixie AS python-base
+WORKDIR /app
+
+FROM python-base AS builder
+COPY --from=uv /uv /bin/uv
+ENV UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
+COPY pyproject.toml uv.lock ./
+RUN uv sync --locked --no-dev --no-install-project
+
+FROM python-base
 
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --with-new-pkgs --no-install-recommends \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && python -m pip uninstall --yes --no-cache-dir --disable-pip-version-check --root-user-action=ignore pip
 
-COPY --from=uv /uv /bin/uv
-WORKDIR /app
-ENV UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never PYTHONUNBUFFERED=1
-COPY pyproject.toml uv.lock ./
-RUN uv sync --locked --no-dev --no-install-project
+ENV PYTHONUNBUFFERED=1
+COPY --from=builder /app/.venv /app/.venv
 COPY app ./app
 COPY --from=admin-ui /build/app/admin_dist ./app/admin_dist
 COPY migrations ./migrations
