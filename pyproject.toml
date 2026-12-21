@@ -10,14 +10,14 @@ authors = [
 ]
 dependencies = [
     "alembic==1.20.1",
-    "boto3==1.44.18",
+    "boto3==1.45.3",
     "cryptography==50.0.2",
     "email-validator==2.4.0",
-    "fastapi==0.165.1",
-    "psycopg[binary]==3.3.9",
+    "fastapi==0.168.3",
+    "psycopg[binary]==3.3.10",
     "pydantic-settings==2.16.4",
-    "sqlalchemy==2.1.9",
-    "uvicorn[standard]==0.55.0",
+    "sqlalchemy==2.1.10",
+    "uvicorn[standard]==0.58.0",
 ]
 
 [project.urls]
@@ -30,10 +30,10 @@ Issues = "https://github.com/mksdr/Miroven/issues"
 dev = [
     "aiosmtpd==1.4.6",
     "httpx==0.29.0",
-    "moto[s3]==5.2.6",
+    "moto[s3]==5.2.7",
     "pytest==9.2.0",
-    "pyyaml==6.0.4",
-    "ruff==0.17.6",
+    "pyyaml==6.0.5",
+    "ruff==0.17.8",
 ]
 
 [tool.uv]
