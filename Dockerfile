@@ -7,7 +7,7 @@ COPY admin-ui ./admin-ui
 COPY contracts/api.d.ts ./contracts/api.d.ts
 RUN npm run admin:build
 
-FROM python:3.12.14-slim-trixie AS python-base
+FROM python:3.15.2-slim-trixie AS python-base
 WORKDIR /app
 
 FROM python-base AS builder
