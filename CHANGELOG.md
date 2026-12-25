@@ -2,6 +2,13 @@
 
 Future releases are generated from Conventional Commits.
 
+## [0.2.1](https://github.com/mksdr/Miroven-API/compare/v0.2.0...v0.2.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **security:** remove uv and system pip from runtime Docker image ([#62](https://github.com/mksdr/Miroven-API/issues/62)) ([11ef985](https://github.com/mksdr/Miroven-API/commit/11ef985fa75e2a75d5e9f2a7bb299a1dee9fc491))
+
 ## [0.2.0](https://github.com/mksdr/Miroven-API/compare/v0.1.1...v0.2.0) (2026-12-16)
 
 
