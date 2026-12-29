@@ -15,14 +15,14 @@
     "admin:check": "svelte-check --workspace admin-ui --tsconfig ./tsconfig.json"
   },
   "devDependencies": {
-    "@sveltejs/vite-plugin-svelte": "7.3.3",
+    "@sveltejs/vite-plugin-svelte": "7.4.0",
     "@tailwindcss/vite": "4.3.5",
     "flowbite-svelte": "1.33.1",
     "openapi-typescript": "7.13.0",
-    "svelte": "^5.61.1",
-    "svelte-check": "4.8.1",
+    "svelte": "^5.63.0",
+    "svelte-check": "4.8.2",
     "tailwindcss": "4.3.5",
     "typescript": "5.9.3",
-    "vite": "^8.4.4"
+    "vite": "^8.4.6"
   }
 }
