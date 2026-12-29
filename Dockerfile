@@ -1,4 +1,4 @@
-FROM ghcr.io/astral-sh/uv:0.13.9 AS uv
+FROM ghcr.io/astral-sh/uv:0.14.0 AS uv
 FROM node:26.15.1-bookworm-slim AS admin-ui
 WORKDIR /build
 COPY package.json package-lock.json ./
